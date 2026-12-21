@@ -3,6 +3,7 @@ export type PDFPage = {
   width: number
   height: number
   rotation: number
+  viewBox: [number, number, number, number]
   text: string
 }
 

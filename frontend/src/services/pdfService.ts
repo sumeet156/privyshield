@@ -44,9 +44,10 @@ export async function loadPDFDocument(file: File): Promise<{
 
     pages.push({
       pageNumber,
-      width: viewport.width,
-      height: viewport.height,
+      width: page.view[2] - page.view[0],
+      height: page.view[3] - page.view[1],
       rotation: viewport.rotation,
+      viewBox: [page.view[0], page.view[1], page.view[2], page.view[3]],
       text,
     })
   }

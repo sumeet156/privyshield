@@ -6,6 +6,7 @@ import { inspectPDFOnBackend, loadPDFDocument } from '../services/pdfService'
 
 export function usePDFDocument() {
   const [documentInfo, setDocumentInfo] = useState<PDFDocumentInfo | null>(null)
+  const [originalFile, setOriginalFile] = useState<File | null>(null)
   const [pdfDocument, setPdfDocument] = useState<pdfjs.PDFDocumentProxy | null>(null)
   const [loadingState, setLoadingState] = useState<PDFLoadingState>({ kind: 'idle' })
   const [backendStatus, setBackendStatus] = useState<
@@ -24,6 +25,7 @@ export function usePDFDocument() {
       const result = await loadPDFDocument(file)
       setLoadingState({ kind: 'loading', progress: 85 })
       setDocumentInfo(result.documentInfo)
+      setOriginalFile(file)
       setPdfDocument(result.pdfDocument)
       setLoadingState({ kind: 'ready' })
 
@@ -32,6 +34,7 @@ export function usePDFDocument() {
       )
     } catch (error) {
       setDocumentInfo(null)
+      setOriginalFile(null)
       setPdfDocument(null)
       setLoadingState({
         kind: 'error',
@@ -43,13 +46,15 @@ export function usePDFDocument() {
 
   const reset = useCallback(() => {
     setDocumentInfo(null)
+    setOriginalFile(null)
     setPdfDocument(null)
     setLoadingState({ kind: 'idle' })
     setBackendStatus('unknown')
-  }, [pdfDocument])
+  }, [])
 
   return {
     documentInfo,
+    originalFile,
     pdfDocument,
     loadingState,
     backendStatus,
