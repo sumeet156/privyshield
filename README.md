@@ -71,7 +71,13 @@ validation, PDF.js rendering, page navigation, zoom controls, and local text
 extraction. The FastAPI `/api/v1/pdf/inspect` endpoint validates PDF structure
 and returns page metadata and extracted text using PyMuPDF.
 
-Phase A does not detect PII, apply redaction, or export modified PDFs.
+The Phase A frontend does not detect PII or apply redactions.
+The backend also includes a standalone `/api/v1/pdf/redact` router that
+validates selected text locations and applies permanent PyMuPDF redactions.
+It is intentionally not registered in `app.main` yet; the integration owner
+must register it before the endpoint is available through the running app.
+This operation verifies extracted text only and is not a guarantee of complete
+PDF sanitization for images, attachments, metadata, or other non-text content.
 
 Frontend tests:
 
