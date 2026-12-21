@@ -106,7 +106,7 @@ def test_indian_identifier_patterns_and_contextual_account() -> None:
         ]
     )
 
-    result = detect_pii(source)
+    result = detect_pii(source, enable_nlp=False)
 
     assert result["category_counts"] == {
         "AADHAAR": 1,

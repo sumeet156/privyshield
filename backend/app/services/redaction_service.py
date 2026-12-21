@@ -8,12 +8,28 @@ from app.schemas.redaction import RedactionBBox, SelectedDetection
 from app.services.pdf_service import PDFValidationError, inspect_pdf
 
 
+_COMPARISON_IGNORABLE_FORMATTING = frozenset(
+    {"\u200b", "\ufeff", "\u2060", "\u00ad"}
+)
+
+
 class PDFRedactionError(ValueError):
     pass
 
 
 def _normalized_text(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).split())
+    """NFC-normalize comparisons, ignoring ZWSP, BOM, WJ, and soft hyphen.
+
+    ZWNJ and ZWJ are preserved because they can change orthography. This value
+    is only for matching; PDF text and detection coordinates remain untouched.
+    """
+    normalized = unicodedata.normalize("NFC", text)
+    normalized = "".join(
+        character
+        for character in normalized
+        if character not in _COMPARISON_IGNORABLE_FORMATTING
+    )
+    return " ".join(unicodedata.normalize("NFC", normalized).split())
 
 
 def _is_punctuation_or_space(text: str) -> bool:

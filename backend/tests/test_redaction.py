@@ -7,6 +7,13 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
 from app.api.routes.redaction import router
+from app.schemas.redaction import SelectedDetection
+from app.services.pii_detection_service import detect_pii
+from app.services.redaction_service import (
+    _normalized_text,
+    _text_matches_at_location,
+    redact_pdf,
+)
 
 
 app = FastAPI()
@@ -80,6 +87,58 @@ def test_redacts_email_and_returns_verified_download() -> None:
     assert "rahul@example.com" not in extract_text(response.content)
     assert "Contact" in extract_text(response.content)
     assert "for help." in extract_text(response.content)
+
+
+@pytest.mark.parametrize("formatting", ["\u200b", "\ufeff", "\u2060", "\u00ad"])
+def test_comparison_normalization_ignores_approved_invisible_formatting(
+    formatting: str,
+) -> None:
+    email = "aarav.mehta@example.com"
+    extracted = {
+        "\u200b": email + "\u200b",
+        "\ufeff": "aarav.mehta@\ufeffexample.com",
+        "\u2060": "aarav.mehta\u2060@example.com",
+        "\u00ad": "aarav.mehta@exa\u00admple.com",
+    }[formatting]
+
+    assert _normalized_text(extracted) == email
+    assert _text_matches_at_location(extracted, email)
+
+
+def test_comparison_normalization_preserves_joiners_and_visible_punctuation() -> None:
+    email = "aarav.mehta@example.com"
+
+    assert _normalized_text(email + "\u200c") != email
+    assert _normalized_text(email + "\u200d") != email
+    assert not _text_matches_at_location(email + "\u200c", email)
+    assert _text_matches_at_location(f"«{email}»", email)
+    assert _text_matches_at_location(f"{email}.", email)
+    assert _normalized_text("Cafe\u0301\tuser@example.com") == (
+        "Café user@example.com"
+    )
+
+
+@pytest.mark.parametrize("formatting", ["\u200b", "\ufeff", "\u2060"])
+def test_redacts_email_when_bbox_extraction_contains_approved_formatting(
+    monkeypatch, formatting: str
+) -> None:
+    email = "aarav.mehta@example.com"
+    source = make_pdf([f"Email: {email}"])
+    detection = detection_for(source, 1, email, "det-email")
+    original_get_textbox = pymupdf.Page.get_textbox
+
+    def get_textbox_with_formatting(page, rect, *args, **kwargs):
+        extracted = original_get_textbox(page, rect, *args, **kwargs)
+        if email in extracted:
+            return extracted + formatting
+        return extracted
+
+    monkeypatch.setattr(pymupdf.Page, "get_textbox", get_textbox_with_formatting)
+    response = redact(source, [detection])
+
+    assert response.status_code == 200
+    assert email not in extract_text(response.content)
+    assert email in extract_text(source)
 
 
 def test_redacts_phone_and_multiple_detections_on_one_page() -> None:
@@ -160,6 +219,83 @@ def test_only_selected_repeated_value_is_redacted() -> None:
 
     assert response.status_code == 200
     assert extract_text(response.content).count("a@example.com") == 1
+
+
+def two_page_unicode_email_pdf() -> bytes:
+    return make_pdf(
+        [
+            "Email: aarav.mehta@example.com. Keep this note.",
+            "Email: aarav.mehta@example.com. Keep this note.",
+        ]
+    )
+
+
+def inject_second_page_zero_width_space(monkeypatch) -> None:
+    email = "aarav.mehta@example.com"
+    original_get_textbox = pymupdf.Page.get_textbox
+
+    def get_textbox_with_zero_width_space(page, rect, *args, **kwargs):
+        extracted = original_get_textbox(page, rect, *args, **kwargs)
+        if page.number == 1 and email in extracted:
+            return extracted + "\u200b"
+        return extracted
+
+    monkeypatch.setattr(pymupdf.Page, "get_textbox", get_textbox_with_zero_width_space)
+
+
+def test_detects_and_redacts_same_email_with_zero_width_space_on_second_page(
+    monkeypatch,
+) -> None:
+    email = "aarav.mehta@example.com"
+    source = two_page_unicode_email_pdf()
+    original_source = bytes(source)
+    inject_second_page_zero_width_space(monkeypatch)
+
+    detection_result = detect_pii(source, enable_nlp=False)
+    detections = [
+        detection
+        for detection in detection_result["detections"]
+        if detection["type"] == "EMAIL" and detection["value"] == email
+    ]
+
+    assert [item["page_number"] for item in detections] == [1, 2]
+    assert len({item["id"] for item in detections}) == 2
+    selected = [SelectedDetection.model_validate(item) for item in detections]
+    redacted_pdf, count = redact_pdf(source, selected)
+
+    assert count == 2
+    assert email not in extract_text(redacted_pdf, 1)
+    assert email not in extract_text(redacted_pdf, 2)
+    assert "Keep this note." in extract_text(redacted_pdf, 1)
+    assert "Keep this note." in extract_text(redacted_pdf, 2)
+    assert source == original_source
+    assert email in extract_text(source, 1)
+    assert email in extract_text(source, 2)
+
+
+def test_redacting_one_page_email_leaves_second_occurrence_unchanged(
+    monkeypatch,
+) -> None:
+    email = "aarav.mehta@example.com"
+    source = two_page_unicode_email_pdf()
+    inject_second_page_zero_width_space(monkeypatch)
+    detection_result = detect_pii(source, enable_nlp=False)
+    detections = [
+        detection
+        for detection in detection_result["detections"]
+        if detection["type"] == "EMAIL" and detection["value"] == email
+    ]
+
+    redacted_pdf, count = redact_pdf(
+        source, [SelectedDetection.model_validate(detections[0])]
+    )
+
+    assert count == 1
+    assert email not in extract_text(redacted_pdf, 1)
+    assert email in extract_text(redacted_pdf, 2)
+    assert "Keep this note." in extract_text(redacted_pdf, 2)
+    assert email in extract_text(source, 1)
+    assert email in extract_text(source, 2)
 
 
 @pytest.mark.parametrize(

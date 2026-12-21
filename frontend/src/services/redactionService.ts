@@ -8,6 +8,76 @@ export type RedactionResult = {
   redactedCount: number
 }
 
+const redactionErrorFallbacks: Record<number, string> = {
+  400: 'The redaction request was rejected.',
+  413: 'The PDF exceeds the backend upload size limit.',
+  422: 'The redaction request could not be validated.',
+  500: 'The backend could not complete redaction.',
+}
+
+function isRecord(value: unknown): value is Record<string, unknown> {
+  return typeof value === 'object' && value !== null
+}
+
+function safeErrorMessage(value: unknown): string | undefined {
+  if (typeof value !== 'string') return undefined
+  const message = value.replace(/[\u0000-\u001f\u007f]+/g, ' ').replace(/\s+/g, ' ').trim()
+  if (
+    !message ||
+    /traceback \(most recent call last\)|\bFile .+, line \d+|\bat \S+ \([^)]*:\d+:\d+\)/i.test(
+      message,
+    )
+  ) {
+    return undefined
+  }
+  return message.slice(0, 400)
+}
+
+function readErrorDetail(body: unknown): string | undefined {
+  if (!isRecord(body)) return undefined
+  const detail = body.detail
+  const message = safeErrorMessage(detail)
+  if (message) return message
+  if (!Array.isArray(detail)) return undefined
+
+  const messages = detail.flatMap((entry) => {
+    if (!isRecord(entry)) return []
+    const entryMessage = safeErrorMessage(entry.msg)
+    if (!entryMessage) return []
+    const location = Array.isArray(entry.loc)
+      ? entry.loc
+          .filter(
+            (part): part is string | number =>
+              typeof part === 'string' || typeof part === 'number',
+          )
+          .slice(1)
+          .map(String)
+          .join('.')
+      : ''
+    return [location ? `${location}: ${entryMessage}` : entryMessage]
+  })
+
+  return messages.length > 0 ? messages.join('; ').slice(0, 400) : undefined
+}
+
+async function redactionErrorMessage(response: Response): Promise<string> {
+  const prefix = `PDF redaction failed (HTTP ${response.status})`
+  let detail: string | undefined
+  try {
+    const body = await response.text()
+    if (body.trim()) {
+      const parsedBody: unknown = JSON.parse(body)
+      detail = readErrorDetail(parsedBody)
+    }
+  } catch {
+    detail = undefined
+  }
+
+  const fallback = redactionErrorFallbacks[response.status]
+  const message = detail ?? fallback
+  return message ? `${prefix}: ${message}` : `${prefix}.`
+}
+
 export async function redactPDF(
   file: File,
   detections: PDFDetection[],
@@ -43,7 +113,7 @@ export async function redactPDF(
     if (response.status === 404 || response.status === 405) {
       throw new Error('PDF redaction is not available on the backend yet.')
     }
-    throw new Error(`PDF redaction failed (HTTP ${response.status}).`)
+    throw new Error(await redactionErrorMessage(response))
   }
 
   const contentType = response.headers.get('content-type') ?? ''
