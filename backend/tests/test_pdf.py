@@ -59,3 +59,19 @@ def test_pdf_inspect_rejects_empty_pdf() -> None:
     )
 
     assert response.status_code == 422
+
+
+def test_pdf_inspect_rejects_oversized_upload_before_full_read() -> None:
+    response = client.post(
+        "/api/v1/pdf/inspect",
+        files={
+            "file": (
+                "oversized.pdf",
+                b"x" * (10 * 1024 * 1024 + 1),
+                "application/pdf",
+            )
+        },
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "The PDF exceeds the 10 MB size limit."

@@ -19,8 +19,11 @@ export type PDFDetection = {
 }
 
 export type DetectionResponse = {
+  processing_status: 'success' | 'partial' | 'no_text'
+  page_count: number
   detections: PDFDetection[]
-  processing_status: string
+  category_counts: Record<string, number>
+  warnings: string[]
 }
 
 export type DetectionState =
@@ -28,5 +31,6 @@ export type DetectionState =
   | { kind: 'loading' }
   | { kind: 'success' }
   | { kind: 'empty' }
+  | { kind: 'no_text'; message?: string }
   | { kind: 'partial'; message?: string }
   | { kind: 'error'; message: string }

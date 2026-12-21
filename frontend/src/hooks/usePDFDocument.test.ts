@@ -37,7 +37,9 @@ describe('usePDFDocument', () => {
   })
 
   it('retains the original File while open and clears all document state on reset', async () => {
-    const pdfDocument = { cleanup: vi.fn() }
+    const pdfDocument = {
+      loadingTask: { destroy: vi.fn().mockResolvedValue(undefined) },
+    }
     loadMock.mockResolvedValue({ documentInfo, pdfDocument })
     const file = new File(['pdf bytes'], 'fixture.pdf', { type: 'application/pdf' })
     const { result } = renderHook(() => usePDFDocument())
@@ -52,6 +54,7 @@ describe('usePDFDocument', () => {
     expect(result.current.documentInfo).toBeNull()
     expect(result.current.pdfDocument).toBeNull()
     expect(result.current.loadingState.kind).toBe('idle')
+    expect(pdfDocument.loadingTask.destroy).toHaveBeenCalledOnce()
   })
 
   it('rejects invalid files without posting them to the backend', async () => {

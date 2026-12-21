@@ -21,11 +21,11 @@ export function usePDFRedaction() {
 
       setState({ kind: 'loading' })
       try {
-        const blob = await redactPDF(file, detections)
+        const { blob, redactedCount } = await redactPDF(file, detections)
         const filename = getRedactedFilename(file.name)
         setRedactedBlob(blob)
         downloadPDF(blob, filename)
-        setState({ kind: 'success', redactedCount: detections.length, filename })
+        setState({ kind: 'success', redactedCount, filename })
         return true
       } catch (error) {
         setState({

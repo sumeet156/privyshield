@@ -60,7 +60,7 @@ export function DetectionPanel({
         onSelectCategory={onSelectCategory}
       />
       {state.kind === 'loading' && (
-        <div className="detection-message" role="status">Scanning PDF locally…</div>
+        <div className="detection-message" role="status">Detecting PII using the configured backend…</div>
       )}
       {state.kind === 'error' && (
         <div className="detection-message detection-message--error" role="alert">
@@ -80,6 +80,15 @@ export function DetectionPanel({
         <div className="detection-message detection-message--partial" role="status">
           <ShieldAlert size={18} />
           <p>Partial detection results{state.message ? `: ${state.message}` : '.'} Review the available findings carefully.</p>
+        </div>
+      )}
+      {state.kind === 'no_text' && (
+        <div className="detection-message detection-message--partial" role="status">
+          <ShieldAlert size={18} />
+          <p>
+            No extractable text was found. OCR is not available, so scanned or
+            image-only pages could not be checked.{state.message ? ` ${state.message}` : ''}
+          </p>
         </div>
       )}
       {state.kind === 'idle' && (

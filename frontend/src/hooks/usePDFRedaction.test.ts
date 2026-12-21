@@ -31,8 +31,8 @@ describe('usePDFRedaction', () => {
   })
 
   it('reports success and downloads only after the backend returns a PDF blob', async () => {
-    const blob = new Blob(['redacted'], { type: 'application/pdf' })
-    redactMock.mockResolvedValue(blob)
+    const blob = new Blob(['%PDF-redacted'], { type: 'application/pdf' })
+    redactMock.mockResolvedValue({ blob, redactedCount: 1 })
     const { result } = renderHook(() => usePDFRedaction())
 
     await act(async () => {

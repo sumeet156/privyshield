@@ -100,4 +100,30 @@ describe('DetectionPanel', () => {
     )
     expect(screen.getByText('No PII was reported by the detection service.')).toBeInTheDocument()
   })
+
+  it('shows page-specific partial-scan warnings alongside scanned-page findings', () => {
+    render(
+      <DetectionPanel
+        detections={detections.slice(0, 1)}
+        state={{
+          kind: 'partial',
+          message:
+            'Page 2 could not be text-scanned. OCR is unavailable; image-only content was not scanned.',
+        }}
+        onToggle={vi.fn()}
+        onFocus={vi.fn()}
+        onSelectAll={vi.fn()}
+        onDeselectAll={vi.fn()}
+        onSelectCategory={vi.fn()}
+      />,
+    )
+
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Page 2 could not be text-scanned',
+    )
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'image-only content was not scanned',
+    )
+    expect(screen.getByText('alex@example.test')).toBeInTheDocument()
+  })
 })

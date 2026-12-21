@@ -8,12 +8,48 @@ from app.schemas.redaction import RedactionBBox, SelectedDetection
 from app.services.pdf_service import PDFValidationError, inspect_pdf
 
 
+_COMPARISON_IGNORABLE_FORMATTING = frozenset(
+    {"\u200b", "\ufeff", "\u2060", "\u00ad"}
+)
+
+
 class PDFRedactionError(ValueError):
     pass
 
 
 def _normalized_text(text: str) -> str:
-    return " ".join(unicodedata.normalize("NFC", text).split())
+    """NFC-normalize comparisons, ignoring ZWSP, BOM, WJ, and soft hyphen.
+
+    ZWNJ and ZWJ are preserved because they can change orthography. This value
+    is only for matching; PDF text and detection coordinates remain untouched.
+    """
+    normalized = unicodedata.normalize("NFC", text)
+    normalized = "".join(
+        character
+        for character in normalized
+        if character not in _COMPARISON_IGNORABLE_FORMATTING
+    )
+    return " ".join(unicodedata.normalize("NFC", normalized).split())
+
+
+def _is_punctuation_or_space(text: str) -> bool:
+    return all(
+        character.isspace() or unicodedata.category(character).startswith("P")
+        for character in text
+    )
+
+
+def _text_matches_at_location(extracted: str, value: str) -> bool:
+    normalized_extracted = _normalized_text(extracted)
+    normalized_value = _normalized_text(value)
+    match_start = normalized_extracted.find(normalized_value)
+    if match_start < 0:
+        return False
+
+    match_end = match_start + len(normalized_value)
+    return _is_punctuation_or_space(
+        normalized_extracted[:match_start]
+    ) and _is_punctuation_or_space(normalized_extracted[match_end:])
 
 
 def _word_bucket(word: tuple) -> tuple[str, int, int]:
@@ -85,7 +121,7 @@ def redact_pdf(
             extracted = " ".join(
                 page.get_textbox(rect).strip() for rect in detection_rects
             )
-            if _normalized_text(extracted) != _normalized_text(detection.value):
+            if not _text_matches_at_location(extracted, detection.value):
                 raise PDFRedactionError(
                     "The selected value does not match extractable text at the "
                     f"supplied location on page {detection.page_number}."

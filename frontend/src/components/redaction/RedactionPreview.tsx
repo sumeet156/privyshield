@@ -109,8 +109,8 @@ export function RedactionPreview({
             <ShieldAlert size={22} />
             <h2 id="confirm-title">Confirm permanent redaction</h2>
             <p>
-              The selected areas will be sent to the configured local backend
-              and processed into a new PDF. The original remains unchanged.
+              The selected areas will be sent to the configured PrivyShield
+              backend and processed into a new PDF. The original remains unchanged.
             </p>
             <div className="confirm-dialog__actions">
               <button type="button" onClick={() => setConfirming(false)}>Cancel</button>

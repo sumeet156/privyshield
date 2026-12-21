@@ -38,14 +38,31 @@ const detectionFixture: PDFDetection[] = [
   },
 ]
 
+function response(
+  detections: PDFDetection[],
+  processing_status: string,
+  warnings: string[] = [],
+) {
+  const category_counts: Record<string, number> = {}
+  detections.forEach(({ type }) => {
+    category_counts[type] = (category_counts[type] ?? 0) + 1
+  })
+  return {
+    detections,
+    processing_status,
+    page_count: 2,
+    category_counts,
+    warnings,
+  }
+}
+
 describe('usePDFDetection', () => {
   beforeEach(() => {
     detectMock.mockReset()
   })
 
   it('reports loading and populates actual service results', async () => {
-    let resolveRequest: (value: { detections: PDFDetection[]; processing_status: string }) => void =
-      () => undefined
+    let resolveRequest: (value: ReturnType<typeof response>) => void = () => undefined
     detectMock.mockReturnValue(
       new Promise((resolve) => {
         resolveRequest = resolve
@@ -60,17 +77,14 @@ describe('usePDFDetection', () => {
     })
     expect(result.current.state.kind).toBe('loading')
 
-    act(() => resolveRequest({ detections: detectionFixture, processing_status: 'success' }))
+    act(() => resolveRequest(response(detectionFixture, 'success')))
     await waitFor(() => expect(result.current.state.kind).toBe('success'))
     expect(result.current.detections).toHaveLength(3)
     expect(result.current.detections.every(({ selected }) => !selected)).toBe(true)
   })
 
   it('supports individual, category, all and clear selection without mutating API results', async () => {
-    detectMock.mockResolvedValue({
-      detections: detectionFixture,
-      processing_status: 'success',
-    })
+    detectMock.mockResolvedValue(response(detectionFixture, 'success'))
     const { result } = renderHook(() => usePDFDetection())
     await act(async () => {
       await result.current.runDetection(
@@ -96,10 +110,11 @@ describe('usePDFDetection', () => {
   })
 
   it('keeps partial results visible and reports backend failure without fake results', async () => {
-    detectMock.mockResolvedValueOnce({
-      detections: detectionFixture.slice(0, 1),
-      processing_status: 'partial',
-    })
+    detectMock.mockResolvedValueOnce(
+      response(detectionFixture.slice(0, 1), 'partial', [
+        'Page 2 could not be text-scanned; image-only content was not scanned.',
+      ]),
+    )
     const { result } = renderHook(() => usePDFDetection())
     await act(async () => {
       await result.current.runDetection(
@@ -107,6 +122,9 @@ describe('usePDFDetection', () => {
       )
     })
     expect(result.current.state.kind).toBe('partial')
+    expect(result.current.state).toMatchObject({
+      message: 'Page 2 could not be text-scanned; image-only content was not scanned.',
+    })
     expect(result.current.detections).toHaveLength(1)
 
     detectMock.mockRejectedValueOnce(new Error('backend unavailable'))
@@ -123,10 +141,7 @@ describe('usePDFDetection', () => {
   })
 
   it('rejects detections whose page number exceeds the open document', async () => {
-    detectMock.mockResolvedValue({
-      detections: detectionFixture,
-      processing_status: 'success',
-    })
+    detectMock.mockResolvedValue(response(detectionFixture, 'success'))
     const { result } = renderHook(() => usePDFDetection())
 
     await act(async () => {
