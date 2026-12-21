@@ -1,91 +1,72 @@
-import { useEffect, useState } from 'react'
-import {
-  FileText,
-  FolderSearch,
-  History,
-  ShieldCheck,
-  SlidersHorizontal,
-} from 'lucide-react'
-import { usePDFDocument } from './hooks/usePDFDocument'
+import { ShieldCheck } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import { DetectionPanel } from './components/detection/DetectionPanel'
+import { Sidebar } from './components/layout/Sidebar'
+import { AuditView, RulesView } from './components/layout/WorkspaceInfo'
 import { PDFUploader } from './components/pdf/PDFUploader'
 import { PDFToolbar } from './components/pdf/PDFToolbar'
 import { PDFViewer } from './components/pdf/PDFViewer'
-
-function Sidebar() {
-  return (
-    <aside className="sidebar">
-      <div className="brand">
-        <div className="brand__icon"><ShieldCheck size={20} /></div>
-        <div><strong>PrivyShield</strong><span>Local PDF protection</span></div>
-      </div>
-      <nav className="sidebar__nav" aria-label="Workspace sections">
-        <button type="button" className="sidebar__item sidebar__item--active">
-          <FileText size={17} /> Document
-        </button>
-        <button type="button" className="sidebar__item" disabled>
-          <FolderSearch size={17} /> Redaction Preview
-        </button>
-        <button type="button" className="sidebar__item" disabled>
-          <SlidersHorizontal size={17} /> Detection Rules
-        </button>
-        <button type="button" className="sidebar__item" disabled>
-          <History size={17} /> Audit Trail
-        </button>
-      </nav>
-      <div className="scan-summary">
-        <span>Scan summary</span>
-        <dl>
-          <div><dt>Total findings</dt><dd>0</dd></div>
-          <div><dt>Categories</dt><dd>0</dd></div>
-          <div><dt>Redacted</dt><dd>0</dd></div>
-          <div><dt>Risk level</dt><dd><b>—</b></dd></div>
-        </dl>
-      </div>
-    </aside>
-  )
-}
-
-function DetectionPanel() {
-  return (
-    <aside className="detection-panel" aria-label="Detected PII">
-      <div className="detection-panel__header">
-        <div>
-          <span>PII review</span>
-          <h2>Detected PII</h2>
-        </div>
-        <b>0</b>
-      </div>
-      <div className="detection-empty">
-        <ShieldCheck size={22} />
-        <strong>No findings yet</strong>
-        <p>Upload a PDF to begin text extraction. Detection will be available in the next phase.</p>
-      </div>
-      <div className="privacy-note">
-        <ShieldCheck size={14} />
-        <span>Processing stays on this device.</span>
-      </div>
-    </aside>
-  )
-}
+import { RedactionPreview } from './components/redaction/RedactionPreview'
+import { usePDFDetection } from './hooks/usePDFDetection'
+import { usePDFDocument } from './hooks/usePDFDocument'
+import { usePDFRedaction } from './hooks/usePDFRedaction'
+import type { PDFDetection } from './types/detection'
+import type { WorkspaceView, AuditEntry } from './types/workspace'
 
 function App() {
   const {
     documentInfo,
+    originalFile,
     pdfDocument,
     loadingState,
     backendStatus,
     openFile,
-    reset,
+    reset: resetDocument,
   } = usePDFDocument()
+  const {
+    detections,
+    selectedIds,
+    selectedDetections,
+    state: detectionState,
+    runDetection,
+    toggleDetection,
+    selectAll,
+    deselectAll,
+    selectCategory,
+    clear: clearDetections,
+  } = usePDFDetection()
+  const {
+    state: redactionState,
+    applyRedaction,
+    exportRedactedPDF,
+    reset: resetRedaction,
+  } = usePDFRedaction()
+
+  const [view, setView] = useState<WorkspaceView>('document')
   const [activePage, setActivePage] = useState(1)
   const [zoom, setZoom] = useState(1)
+  const [focusedId, setFocusedId] = useState<string>()
   const [healthAvailable, setHealthAvailable] = useState<boolean | null>(null)
+  const [auditEntries, setAuditEntries] = useState<AuditEntry[]>([])
+  const auditId = useRef(0)
+  const replacementInputRef = useRef<HTMLInputElement>(null)
+  const scanningRef = useRef(false)
+  const previousRedactionState = useRef(redactionState)
+
+  function recordActivity(description: string) {
+    const time = new Intl.DateTimeFormat(undefined, {
+      hour: '2-digit',
+      minute: '2-digit',
+    }).format(new Date())
+    setAuditEntries((entries) =>
+      [{ id: ++auditId.current, description, time }, ...entries].slice(0, 30),
+    )
+  }
 
   useEffect(() => {
     const apiBaseUrl = (
       import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000'
     ).replace(/\/+$/, '')
-
     void fetch(`${apiBaseUrl}/api/v1/health`, {
       signal: AbortSignal.timeout(3000),
     })
@@ -94,52 +75,174 @@ function App() {
   }, [])
 
   useEffect(() => {
+    if (!originalFile) return
+    setView('document')
+    setFocusedId(undefined)
+    resetRedaction()
+    recordActivity('Opened a PDF document')
+    scanningRef.current = true
+    void runDetection(originalFile, documentInfo?.pageCount)
+  }, [documentInfo?.pageCount, originalFile, resetRedaction, runDetection])
+
+  useEffect(() => {
+    if (!scanningRef.current || !['success', 'empty', 'partial', 'error'].includes(detectionState.kind)) return
+    scanningRef.current = false
+    if (detectionState.kind === 'success' || detectionState.kind === 'empty') {
+      recordActivity(`Detection completed: ${detections.length} finding(s)`)
+    } else {
+      recordActivity('Detection could not be completed')
+    }
+  }, [detectionState, detections.length])
+
+  useEffect(() => {
+    if (redactionState !== previousRedactionState.current) {
+      previousRedactionState.current = redactionState
+      if (redactionState.kind === 'success') {
+        recordActivity(
+          `Redacted ${redactionState.redactedCount} finding(s); downloaded the redacted PDF`,
+        )
+      }
+    }
+  }, [redactionState])
+
+  useEffect(() => {
     setActivePage(1)
   }, [documentInfo])
 
-  const error =
-    loadingState.kind === 'error' ? loadingState.message : undefined
+  const categoryCount = new Set(detections.map(({ type }) => type)).size
+  const redactedCount =
+    redactionState.kind === 'success' ? redactionState.redactedCount : 0
+  const riskLevel =
+    detectionState.kind === 'success' && detections.length > 0
+      ? 'Review'
+      : detectionState.kind === 'empty'
+        ? 'No findings'
+        : '—'
+  const noExtractableText =
+    documentInfo !== null &&
+    documentInfo.pages.every((page) => page.text.trim().length === 0)
   const loading = loadingState.kind === 'loading'
+  const isScanning = detectionState.kind === 'loading'
+  const redactionError =
+    redactionState.kind === 'error' ? redactionState.message : undefined
+  const redactionSuccess =
+    redactionState.kind === 'success'
+      ? `${redactionState.redactedCount} finding(s) redacted. Downloaded ${redactionState.filename}.`
+      : undefined
+
+  function resetWorkspace() {
+    resetDocument()
+    clearDetections()
+    resetRedaction()
+    setFocusedId(undefined)
+    setActivePage(1)
+    setZoom(1)
+    setView('document')
+    recordActivity('Cleared the open document and detection results')
+  }
+
+  function focusDetection(detection: PDFDetection) {
+    setFocusedId(detection.id)
+    setActivePage(detection.pageNumber)
+    setView('document')
+  }
+
+  const renderDocument = Boolean(documentInfo && pdfDocument)
 
   return (
     <main className="app-shell">
-      <Sidebar />
+      <Sidebar
+        view={view}
+        onNavigate={(nextView) => {
+          if (nextView === 'preview' && !documentInfo) return
+          setView(nextView)
+        }}
+        detectionCount={detections.length}
+        categoryCount={categoryCount}
+        redactedCount={redactedCount}
+        riskLevel={riskLevel}
+      />
       <section className="workspace">
-        {documentInfo && pdfDocument ? (
+        {renderDocument && documentInfo && pdfDocument ? (
           <>
             <PDFToolbar
               documentInfo={documentInfo}
               activePage={activePage}
               zoom={zoom}
+              detectionCount={detections.length}
+              selectedCount={selectedIds.size}
+              scanning={isScanning}
+              canExport={redactionState.kind === 'success'}
               onPrevious={() => setActivePage((page) => Math.max(1, page - 1))}
               onNext={() =>
-                setActivePage((page) =>
-                  Math.min(documentInfo.pageCount, page + 1),
-                )
+                setActivePage((page) => Math.min(documentInfo.pageCount, page + 1))
               }
               onZoomIn={() => setZoom((value) => Math.min(2.5, value + 0.25))}
               onZoomOut={() => setZoom((value) => Math.max(0.75, value - 0.25))}
-              onReset={reset}
+              onReset={resetWorkspace}
+              onRescan={() => {
+                if (!originalFile) return
+                scanningRef.current = true
+                void runDetection(originalFile, documentInfo.pageCount)
+              }}
+              onPreview={() => setView('preview')}
+              onExport={exportRedactedPDF}
+              onUploadAnother={() => replacementInputRef.current?.click()}
             />
             <div className="workspace-status">
               <span className={healthAvailable ? 'status-dot status-dot--ok' : 'status-dot'} />
               <span>
                 {healthAvailable === null
-                  ? 'Checking local service'
+                  ? 'Checking configured backend'
                   : healthAvailable
-                    ? 'Local processing available'
-                    : 'Running with local browser PDF processing'}
+                    ? 'Configured backend available'
+                    : 'Configured backend unavailable'}
               </span>
               {backendStatus === 'unavailable' && (
-                <span className="backend-note">Backend PDF validation unavailable</span>
+                <span className="backend-note">PDF inspection backend unavailable</span>
               )}
             </div>
-            <PDFViewer
-              pdfDocument={pdfDocument}
-              pages={documentInfo.pages}
-              activePage={activePage}
-              zoom={zoom}
-            />
+            {noExtractableText && (
+              <div className="ocr-warning" role="status">
+                This PDF appears to contain scanned or image-based pages. Text-based detection is not available for these pages. OCR support is not currently enabled.
+              </div>
+            )}
+            {view === 'document' && (
+              <PDFViewer
+                pdfDocument={pdfDocument}
+                pages={documentInfo.pages}
+                activePage={activePage}
+                zoom={zoom}
+                detections={detections}
+                focusedId={focusedId}
+                onFocusDetection={focusDetection}
+              />
+            )}
+            {view === 'preview' && originalFile && (
+              <RedactionPreview
+                pdfDocument={pdfDocument}
+                pages={documentInfo.pages}
+                detections={detections}
+                selectedDetections={selectedDetections}
+                activePage={activePage}
+                zoom={zoom}
+                loading={redactionState.kind === 'loading'}
+                error={redactionError}
+                successMessage={redactionSuccess}
+                onCancel={() => setView('document')}
+                onPageChange={setActivePage}
+                onZoomChange={setZoom}
+                onConfirm={() => void applyRedaction(originalFile, selectedDetections)}
+                onFocusDetection={(detection) => {
+                  setFocusedId(detection.id)
+                  setActivePage(detection.pageNumber)
+                }}
+              />
+            )}
+            {view === 'rules' && (
+              <RulesView state={detectionState} detections={detections} />
+            )}
+            {view === 'audit' && <AuditView entries={auditEntries} />}
           </>
         ) : (
           <div className="upload-workspace">
@@ -149,10 +252,14 @@ function App() {
                 <h1>Secure PDF Review</h1>
               </div>
               <span className={healthAvailable ? 'local-chip local-chip--ok' : 'local-chip'}>
-                {healthAvailable ? 'Local backend connected' : 'Browser processing'}
+                {healthAvailable === null
+                  ? 'Checking backend'
+                  : healthAvailable
+                    ? 'Configured backend connected'
+                    : 'Backend unavailable'}
               </span>
             </div>
-            {loadingState.kind === 'loading' && (
+            {loading && (
               <div className="processing-banner" role="status">
                 Reading PDF and extracting page text…
               </div>
@@ -160,12 +267,48 @@ function App() {
             <PDFUploader
               onFileSelected={(file) => void openFile(file)}
               loading={loading}
-              error={error}
+              error={loadingState.kind === 'error' ? loadingState.message : undefined}
             />
+            <div className="upload-privacy">
+              <ShieldCheck size={16} />
+              <p>
+                PDFs are processed in this browser and sent only to the API
+                endpoint configured for this application. The default endpoint
+                is local. Files are not saved to browser storage.
+              </p>
+            </div>
           </div>
         )}
       </section>
-      <DetectionPanel />
+      <DetectionPanel
+        detections={renderDocument ? detections : []}
+        state={renderDocument ? detectionState : { kind: 'idle' }}
+        focusedId={focusedId}
+        onToggle={toggleDetection}
+        onFocus={focusDetection}
+        onSelectAll={selectAll}
+        onDeselectAll={deselectAll}
+        onSelectCategory={selectCategory}
+        onRescan={
+          originalFile
+            ? () => {
+                scanningRef.current = true
+                void runDetection(originalFile, documentInfo?.pageCount)
+              }
+            : undefined
+        }
+      />
+      <input
+        ref={replacementInputRef}
+        type="file"
+        accept="application/pdf,.pdf"
+        hidden
+        onChange={(event) => {
+          const file = event.target.files?.item(0)
+          event.target.value = ''
+          if (file) void openFile(file)
+        }}
+      />
     </main>
   )
 }

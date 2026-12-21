@@ -73,6 +73,30 @@ and returns page metadata and extracted text using PyMuPDF.
 
 Phase A does not detect PII, apply redaction, or export modified PDFs.
 
+## Frontend detection and review workspace
+
+The frontend posts the original PDF to `POST /api/v1/pdf/detect` as multipart
+field `file`. It expects a JSON response with a `detections` array and optional
+`processing_status`. Each detection needs an `id`, `type`, `value`, page number
+(`pageNumber` or `page_number`), source (`REGEX`, `NLP`, or `CUSTOM`), and one
+or more `{x0, y0, x1, y1}` rectangles in `bbox`, `bboxes`, or
+`bounding_boxes`. Optional confidence values must be between 0 and 1.
+
+For permanent redaction, the frontend posts the original PDF as `file` and the
+selected detection objects as JSON in multipart field `detections` to
+`POST /api/v1/pdf/redact`. A successful response must have PDF content type.
+The frontend does not substitute mock findings or report redaction success
+when these endpoints are unavailable.
+
+The current backend checkout only provides `/api/v1/pdf/inspect`; detection
+and redaction controls surface an unavailable-endpoint message until those
+backend routes are merged and integrated.
+
+The API base defaults to `http://127.0.0.1:8000` and can be overridden with
+`VITE_API_BASE_URL`. PDFs are sent to that configured API, so keep it pointed at
+a trusted local backend for private documents. Detection results, audit entries,
+and redacted output remain in memory only.
+
 Frontend tests:
 
 ```powershell

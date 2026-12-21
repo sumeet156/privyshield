@@ -6,6 +6,7 @@ import {
   ScanSearch,
   ZoomIn,
   ZoomOut,
+  Upload,
 } from 'lucide-react'
 import type { PDFDocumentInfo } from '../../types/pdf'
 
@@ -18,6 +19,14 @@ type PDFToolbarProps = {
   onZoomIn: () => void
   onZoomOut: () => void
   onReset: () => void
+  detectionCount: number
+  selectedCount: number
+  scanning: boolean
+  canExport: boolean
+  onRescan: () => void
+  onPreview: () => void
+  onExport: () => void
+  onUploadAnother: () => void
 }
 
 export function PDFToolbar({
@@ -29,12 +38,20 @@ export function PDFToolbar({
   onZoomIn,
   onZoomOut,
   onReset,
+  detectionCount,
+  selectedCount,
+  scanning,
+  canExport,
+  onRescan,
+  onPreview,
+  onExport,
+  onUploadAnother,
 }: PDFToolbarProps) {
   return (
     <header className="document-toolbar">
       <div className="document-toolbar__identity">
         <strong>{documentInfo.fileName}</strong>
-        <span>{documentInfo.pageCount} pages · 0 PII findings</span>
+        <span>{documentInfo.pageCount} pages · {formatFileSize(documentInfo.fileSize)} · {detectionCount} findings</span>
       </div>
       <div className="document-toolbar__controls">
         <button type="button" onClick={onPrevious} disabled={activePage === 1} aria-label="Previous page">
@@ -53,19 +70,28 @@ export function PDFToolbar({
           <ZoomIn size={17} />
         </button>
         <span className="toolbar-divider" />
-        <button type="button" className="toolbar-action" disabled aria-label="Rescan PDF">
-          <ScanSearch size={16} /> Rescan
+        <button type="button" className="toolbar-action" onClick={onRescan} disabled={scanning} aria-label="Rescan PDF">
+          <ScanSearch size={16} /> {scanning ? 'Scanning…' : 'Rescan'}
         </button>
-        <button type="button" className="toolbar-action" disabled aria-label="Apply redaction">
-          <RotateCcw size={16} /> Apply Redaction
+        <button type="button" className="toolbar-action" onClick={onPreview} disabled={selectedCount === 0} aria-label="Apply Redaction">
+          <RotateCcw size={16} /> Apply Redaction ({selectedCount})
         </button>
-        <button type="button" className="toolbar-action" disabled aria-label="Export PDF">
+        <button type="button" className="toolbar-action" onClick={onExport} disabled={!canExport} aria-label="Export redacted PDF">
           <Download size={16} /> Export PDF
         </button>
         <button type="button" className="remove-button" onClick={onReset}>
           Remove
         </button>
+        <button type="button" className="toolbar-action" onClick={onUploadAnother} aria-label="Upload another PDF">
+          <Upload size={15} /> Upload another
+        </button>
       </div>
     </header>
   )
+}
+
+function formatFileSize(size: number): string {
+  return size < 1024 * 1024
+    ? `${Math.max(1, Math.round(size / 1024))} KB`
+    : `${(size / (1024 * 1024)).toFixed(1)} MB`
 }
