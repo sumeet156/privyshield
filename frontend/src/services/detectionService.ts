@@ -89,6 +89,34 @@ export function parseDetectionResponse(value: unknown): DetectionResponse {
   if (!isRecord(value) || !Array.isArray(value.detections)) {
     throw new Error('The detection service returned an invalid response.')
   }
+  const processingStatus = value.processing_status
+  if (
+    processingStatus !== 'success' &&
+    processingStatus !== 'partial' &&
+    processingStatus !== 'no_text'
+  ) {
+    throw new Error('The detection service returned an invalid processing status.')
+  }
+  if (
+    typeof value.page_count !== 'number' ||
+    !Number.isInteger(value.page_count) ||
+    value.page_count < 1
+  ) {
+    throw new Error('The detection service returned an invalid page count.')
+  }
+  if (!isRecord(value.category_counts) || !Array.isArray(value.warnings)) {
+    throw new Error('The detection service returned incomplete scan metadata.')
+  }
+  const categoryCounts: Record<string, number> = {}
+  for (const [category, count] of Object.entries(value.category_counts)) {
+    if (typeof count !== 'number' || !Number.isInteger(count) || count < 0) {
+      throw new Error('The detection service returned invalid category counts.')
+    }
+    categoryCounts[category] = count
+  }
+  if (value.warnings.some((warning) => typeof warning !== 'string')) {
+    throw new Error('The detection service returned invalid warnings.')
+  }
 
   const detections = value.detections.map(readDetection)
   if (detections.some((detection) => detection === null)) {
@@ -105,10 +133,10 @@ export function parseDetectionResponse(value: unknown): DetectionResponse {
 
   return {
     detections: parsed,
-    processing_status:
-      typeof value.processing_status === 'string'
-        ? value.processing_status
-        : 'success',
+    processing_status: processingStatus,
+    page_count: value.page_count,
+    category_counts: categoryCounts,
+    warnings: value.warnings as string[],
   }
 }
 
@@ -124,7 +152,7 @@ export async function detectPDF(file: File): Promise<DetectionResponse> {
       signal: AbortSignal.timeout(60000),
     })
   } catch {
-    throw new Error('The local detection service could not be reached.')
+    throw new Error('The configured detection service could not be reached.')
   }
 
   if (!response.ok) {

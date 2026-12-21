@@ -85,10 +85,12 @@ function App() {
   }, [documentInfo?.pageCount, originalFile, resetRedaction, runDetection])
 
   useEffect(() => {
-    if (!scanningRef.current || !['success', 'empty', 'partial', 'error'].includes(detectionState.kind)) return
+    if (!scanningRef.current || !['success', 'empty', 'no_text', 'partial', 'error'].includes(detectionState.kind)) return
     scanningRef.current = false
     if (detectionState.kind === 'success' || detectionState.kind === 'empty') {
       recordActivity(`Detection completed: ${detections.length} finding(s)`)
+    } else if (detectionState.kind === 'no_text') {
+      recordActivity('No extractable text was available for detection')
     } else {
       recordActivity('Detection could not be completed')
     }
@@ -113,10 +115,13 @@ function App() {
   const redactedCount =
     redactionState.kind === 'success' ? redactionState.redactedCount : 0
   const riskLevel =
-    detectionState.kind === 'success' && detections.length > 0
+    (detectionState.kind === 'success' || detectionState.kind === 'partial') &&
+    detections.length > 0
       ? 'Review'
       : detectionState.kind === 'empty'
         ? 'No findings'
+        : detectionState.kind === 'no_text'
+          ? 'No text'
         : '—'
   const noExtractableText =
     documentInfo !== null &&
@@ -200,6 +205,9 @@ function App() {
               </span>
               {backendStatus === 'unavailable' && (
                 <span className="backend-note">PDF inspection backend unavailable</span>
+              )}
+              {loadingState.kind === 'error' && (
+                <span className="backend-note" role="alert">{loadingState.message}</span>
               )}
             </div>
             {noExtractableText && (

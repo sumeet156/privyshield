@@ -239,3 +239,32 @@ def test_sanitizes_export_filename() -> None:
     assert 'filename="secret_name_redacted.pdf"' in response.headers[
         "content-disposition"
     ]
+
+
+def test_redaction_rejects_oversized_upload_before_full_read() -> None:
+    response = client.post(
+        "/api/v1/pdf/redact",
+        files={
+            "file": (
+                "oversized.pdf",
+                b"x" * (10 * 1024 * 1024 + 1),
+                "application/pdf",
+            )
+        },
+        data={
+            "selected_detections": json.dumps(
+                [
+                    {
+                        "id": "test-id",
+                        "type": "TEST",
+                        "value": "Synthetic",
+                        "page_number": 1,
+                        "bboxes": [{"x0": 1, "y0": 1, "x1": 10, "y1": 10}],
+                    }
+                ]
+            )
+        },
+    )
+
+    assert response.status_code == 413
+    assert response.json()["detail"] == "The PDF exceeds the 10 MB size limit."

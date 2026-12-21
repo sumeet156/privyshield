@@ -3,6 +3,9 @@ import { detectPDF, parseDetectionResponse } from './detectionService'
 
 const responseFixture = {
   processing_status: 'success',
+  page_count: 2,
+  category_counts: { EMAIL: 1 },
+  warnings: [],
   detections: [
     {
       id: 'pii-1',
@@ -20,6 +23,9 @@ describe('parseDetectionResponse', () => {
   it('normalizes the backend contract and defaults selection to false', () => {
     expect(parseDetectionResponse(responseFixture)).toEqual({
       processing_status: 'success',
+      page_count: 2,
+      category_counts: { EMAIL: 1 },
+      warnings: [],
       detections: [
         {
           id: 'pii-1',
@@ -37,6 +43,8 @@ describe('parseDetectionResponse', () => {
 
   it('accepts multiple bounding boxes and camel-case page numbers', () => {
     const parsed = parseDetectionResponse({
+      ...responseFixture,
+      category_counts: {},
       detections: [
         {
           ...responseFixture.detections[0],
@@ -58,14 +66,31 @@ describe('parseDetectionResponse', () => {
   it('rejects invalid boxes and duplicate IDs rather than rendering malformed regions', () => {
     expect(() =>
       parseDetectionResponse({
+        ...responseFixture,
         detections: [{ ...responseFixture.detections[0], bbox: { x0: 2, y0: 2, x1: 1, y1: 1 } }],
       }),
     ).toThrow('invalid detection')
     expect(() =>
       parseDetectionResponse({
+        ...responseFixture,
         detections: [responseFixture.detections[0], responseFixture.detections[0]],
       }),
     ).toThrow('duplicate detection IDs')
+  })
+
+  it('requires an explicit scan state and preserves backend warnings', () => {
+    expect(() =>
+      parseDetectionResponse({ detections: [], page_count: 1 }),
+    ).toThrow('invalid processing status')
+    const parsed = parseDetectionResponse({
+      processing_status: 'partial',
+      page_count: 1,
+      category_counts: {},
+      warnings: ['NLP model unavailable'],
+      detections: [],
+    })
+    expect(parsed.processing_status).toBe('partial')
+    expect(parsed.warnings).toEqual(['NLP model unavailable'])
   })
 })
 

@@ -22,10 +22,18 @@ export function usePDFDetection() {
       }
       setDetections(response.detections)
       setSelectedIds(new Set())
-      if (response.processing_status !== 'success') {
+      if (response.processing_status === 'no_text') {
+        setState({
+          kind: 'no_text',
+          message: response.warnings.join(' '),
+        })
+      } else if (
+        response.processing_status === 'partial' ||
+        response.warnings.length > 0
+      ) {
         setState({
           kind: 'partial',
-          message: response.processing_status,
+          message: response.warnings.join(' ') || 'Some detection features were unavailable.',
         })
       } else {
         setState(response.detections.length > 0 ? { kind: 'success' } : { kind: 'empty' })

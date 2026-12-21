@@ -7,6 +7,7 @@ from pydantic import TypeAdapter, ValidationError
 from starlette.responses import Response
 
 from app.schemas.redaction import SelectedDetection
+from app.services.pdf_service import MAX_PDF_BYTES
 from app.services.redaction_service import PDFRedactionError, redact_pdf
 
 
@@ -47,7 +48,12 @@ async def redact_pdf_upload(
             detail="Select at least one detection to redact.",
         )
 
-    payload = await file.read()
+    payload = await file.read(MAX_PDF_BYTES + 1)
+    if len(payload) > MAX_PDF_BYTES:
+        raise HTTPException(
+            status_code=status.HTTP_413_CONTENT_TOO_LARGE,
+            detail="The PDF exceeds the 10 MB size limit.",
+        )
     try:
         redacted_pdf, redacted_count = redact_pdf(payload, detections)
     except PDFRedactionError as exc:

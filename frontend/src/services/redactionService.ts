@@ -3,13 +3,30 @@ import type { PDFDetection } from '../types/detection'
 const apiBaseUrl = (import.meta.env.VITE_API_BASE_URL ?? 'http://127.0.0.1:8000')
   .replace(/\/+$/, '')
 
+export type RedactionResult = {
+  blob: Blob
+  redactedCount: number
+}
+
 export async function redactPDF(
   file: File,
   detections: PDFDetection[],
-): Promise<Blob> {
+): Promise<RedactionResult> {
   const formData = new FormData()
   formData.append('file', file)
-  formData.append('detections', JSON.stringify(detections))
+  const selectedDetections = detections.map((detection) => ({
+    id: detection.id,
+    type: detection.type,
+    value: detection.value,
+    page_number: detection.pageNumber,
+    bboxes: detection.bboxes.map(({ x0, y0, x1, y1 }) => ({
+      x0,
+      y0,
+      x1,
+      y1,
+    })),
+  }))
+  formData.append('selected_detections', JSON.stringify(selectedDetections))
 
   let response: Response
   try {
@@ -19,7 +36,7 @@ export async function redactPDF(
       signal: AbortSignal.timeout(60000),
     })
   } catch {
-    throw new Error('The local redaction service could not be reached.')
+    throw new Error('The configured redaction service could not be reached.')
   }
 
   if (!response.ok) {
@@ -35,7 +52,20 @@ export async function redactPDF(
   }
   const blob = await response.blob()
   if (blob.size === 0) throw new Error('The redaction service returned an empty PDF.')
-  return blob
+  const header = new Uint8Array(await blob.slice(0, 5).arrayBuffer())
+  if (String.fromCharCode(...header) !== '%PDF-') {
+    throw new Error('The redaction service returned an invalid PDF file.')
+  }
+  const countHeader = response.headers.get('x-redacted-detection-count')
+  const redactedCount = Number(countHeader)
+  if (
+    countHeader === null ||
+    !Number.isInteger(redactedCount) ||
+    redactedCount !== detections.length
+  ) {
+    throw new Error('The redaction service returned an invalid redaction count.')
+  }
+  return { blob, redactedCount }
 }
 
 export function getRedactedFilename(originalName: string): string {
