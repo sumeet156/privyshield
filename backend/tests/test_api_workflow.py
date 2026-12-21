@@ -15,7 +15,7 @@ def make_pdf(rotation: int = 0) -> bytes:
     page = document.new_page(width=612, height=792)
     page.insert_text(
         (72, 72),
-        "Contact rahul@example.com or call 98765 43210. Keep this sentence.",
+        "Contact rahul@example.com. Call 98765 43210. Keep this sentence.",
         fontsize=11,
     )
     page.set_rotation(rotation)
@@ -82,11 +82,15 @@ def test_registered_routes_and_detection_to_selected_redaction_workflow() -> Non
                 ]
             )
         },
+        headers={"Origin": "http://127.0.0.1:5173"},
     )
 
     assert redacted.status_code == 200
     assert redacted.headers["content-type"] == "application/pdf"
     assert redacted.headers["x-redacted-detection-count"] == "1"
+    assert redacted.headers["access-control-expose-headers"] == (
+        "X-Redacted-Detection-Count"
+    )
     assert redacted.headers["content-disposition"].endswith(
         'filename="sample_redacted.pdf"; filename*=UTF-8\'\'sample_redacted.pdf'
     )
