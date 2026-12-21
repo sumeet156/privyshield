@@ -91,6 +91,10 @@ function App() {
       recordActivity(`Detection completed: ${detections.length} finding(s)`)
     } else if (detectionState.kind === 'no_text') {
       recordActivity('No extractable text was available for detection')
+    } else if (detectionState.kind === 'partial') {
+      recordActivity(
+        `Partial detection completed: ${detections.length} finding(s); some pages or detection features were unavailable`,
+      )
     } else {
       recordActivity('Detection could not be completed')
     }

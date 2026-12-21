@@ -151,22 +151,34 @@ def detect_pii(payload: bytes, enable_nlp: bool | None = None) -> dict[str, Any]
 
     warnings: list[str] = []
     page_texts: list[PageText] = []
+    unscanned_page_numbers: list[int] = []
     document = pymupdf.open(stream=BytesIO(payload), filetype="pdf")
     try:
         for page_index in range(document.page_count):
+            page_number = page_index + 1
             try:
-                page_texts.append(
-                    build_page_text(document.load_page(page_index), page_index + 1)
+                page_text = build_page_text(
+                    document.load_page(page_index), page_number
                 )
             except Exception:
-                warnings.append(
-                    f"Text extraction failed on page {page_index + 1}; that page was skipped."
-                )
+                unscanned_page_numbers.append(page_number)
+                continue
+            if not page_text.text.strip():
+                unscanned_page_numbers.append(page_number)
+                continue
+            page_texts.append(page_text)
     finally:
         document.close()
 
-    nonempty_pages = [page_text for page_text in page_texts if page_text.text.strip()]
-    if not nonempty_pages:
+    if unscanned_page_numbers:
+        page_list = ", ".join(str(number) for number in unscanned_page_numbers)
+        warnings.append(
+            f"Pages {page_list} could not be text-scanned because they contain "
+            "no extractable text or text extraction failed. OCR is not available; "
+            "image-only content on these pages was not scanned."
+        )
+
+    if not page_texts:
         warnings.append("No extractable text was found in the PDF.")
         return {
             "processing_status": "no_text",
@@ -177,7 +189,7 @@ def detect_pii(payload: bytes, enable_nlp: bool | None = None) -> dict[str, Any]
         }
 
     detections: list[dict[str, Any]] = []
-    for page_text in nonempty_pages:
+    for page_text in page_texts:
         candidates = _regex_spans(page_text)
         if nlp_service.nlp_enabled() and enable_nlp is not False:
             nlp_candidates, warning = nlp_service.analyze_text(page_text.text)

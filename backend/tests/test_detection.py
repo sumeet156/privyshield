@@ -13,6 +13,7 @@ from starlette.datastructures import UploadFile
 
 from app.api.routes.detection import detect_pii_upload, router
 from app.services import nlp_service
+from app.services import pii_detection_service
 from app.services.pdf_text_mapping import bboxes_for_span, build_page_text
 from app.services.pii_detection_service import detect_pii
 from app.services.pdf_service import MAX_PDF_BYTES
@@ -31,6 +32,26 @@ def make_pdf(pages: list[str], rotations: list[int] | None = None) -> bytes:
             page.insert_text((72, 72), text, fontsize=11)
         if rotations:
             page.set_rotation(rotations[index])
+    output = BytesIO()
+    document.save(output)
+    document.close()
+    return output.getvalue()
+
+
+def make_pdf_with_scanned_pages(pages: list[str | None]) -> bytes:
+    document = pymupdf.open()
+    for text in pages:
+        page = document.new_page(width=612, height=792)
+        if text is not None:
+            page.insert_text((72, 72), text, fontsize=11)
+        else:
+            pixmap = pymupdf.Pixmap(
+                pymupdf.csRGB,
+                pymupdf.IRect(0, 0, 10, 10),
+                0,
+            )
+            pixmap.clear_with(255)
+            page.insert_image(page.rect, stream=pixmap.tobytes("png"))
     output = BytesIO()
     document.save(output)
     document.close()
@@ -131,6 +152,20 @@ def test_duplicate_values_on_separate_pages_have_unique_ids() -> None:
     assert result["detections"][0]["id"] != result["detections"][1]["id"]
 
 
+def test_all_text_pages_are_scanned_without_partial_warning() -> None:
+    result = detect_pii(
+        make_pdf_with_scanned_pages(
+            ["first@example.com", "second@example.com"]
+        ),
+        enable_nlp=False,
+    )
+
+    assert result["processing_status"] == "success"
+    assert result["category_counts"] == {"EMAIL": 2}
+    assert [item["page_number"] for item in result["detections"]] == [1, 2]
+    assert result["warnings"] == []
+
+
 def test_no_text_pdf_returns_no_text_status() -> None:
     result = detect_pii(make_pdf(["", "   "]))
 
@@ -138,6 +173,67 @@ def test_no_text_pdf_returns_no_text_status() -> None:
     assert result["page_count"] == 2
     assert result["detections"] == []
     assert result["warnings"]
+
+
+def test_all_image_only_pages_return_no_text_and_name_unscanned_pages() -> None:
+    source = make_pdf_with_scanned_pages([None, None])
+    document = pymupdf.open(stream=BytesIO(source), filetype="pdf")
+    try:
+        assert all(not page.get_text("text").strip() for page in document)
+    finally:
+        document.close()
+
+    result = detect_pii(source, enable_nlp=False)
+
+    assert result["processing_status"] == "no_text"
+    assert result["page_count"] == 2
+    assert result["detections"] == []
+    assert result["category_counts"] == {}
+    assert any("Pages 1, 2 could not be text-scanned" in w for w in result["warnings"])
+    assert any("image-only content on these pages was not scanned" in w for w in result["warnings"])
+
+
+def test_mixed_text_and_image_only_pages_keep_text_findings_and_warn() -> None:
+    result = detect_pii(
+        make_pdf_with_scanned_pages(
+            ["first@example.com", None, "second@example.com"]
+        ),
+        enable_nlp=False,
+    )
+
+    assert result["processing_status"] == "partial"
+    assert result["category_counts"] == {"EMAIL": 2}
+    assert [item["page_number"] for item in result["detections"]] == [1, 3]
+    assert any("Pages 2 could not be text-scanned" in w for w in result["warnings"])
+    assert any("image-only content on these pages was not scanned" in w for w in result["warnings"])
+
+
+def test_text_extraction_failure_skips_only_that_page(monkeypatch) -> None:
+    source = make_pdf(
+        [
+            "first@example.com",
+            "unscanned@example.com",
+            "third@example.com",
+        ]
+    )
+    build_page_text_original = pii_detection_service.build_page_text
+
+    def fail_second_page(page, page_number: int):
+        if page_number == 2:
+            raise RuntimeError("simulated extraction failure")
+        return build_page_text_original(page, page_number)
+
+    monkeypatch.setattr(pii_detection_service, "build_page_text", fail_second_page)
+    result = detect_pii(source, enable_nlp=False)
+
+    assert result["processing_status"] == "partial"
+    assert result["category_counts"] == {"EMAIL": 2}
+    assert [item["value"] for item in result["detections"]] == [
+        "first@example.com",
+        "third@example.com",
+    ]
+    assert [item["page_number"] for item in result["detections"]] == [1, 3]
+    assert any("Pages 2 could not be text-scanned" in w for w in result["warnings"])
 
 
 def test_nlp_fallback_is_partial_and_exposes_safe_warning(monkeypatch) -> None:

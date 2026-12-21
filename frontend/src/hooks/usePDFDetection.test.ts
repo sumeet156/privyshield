@@ -111,7 +111,9 @@ describe('usePDFDetection', () => {
 
   it('keeps partial results visible and reports backend failure without fake results', async () => {
     detectMock.mockResolvedValueOnce(
-      response(detectionFixture.slice(0, 1), 'partial', ['NLP model unavailable']),
+      response(detectionFixture.slice(0, 1), 'partial', [
+        'Page 2 could not be text-scanned; image-only content was not scanned.',
+      ]),
     )
     const { result } = renderHook(() => usePDFDetection())
     await act(async () => {
@@ -120,6 +122,9 @@ describe('usePDFDetection', () => {
       )
     })
     expect(result.current.state.kind).toBe('partial')
+    expect(result.current.state).toMatchObject({
+      message: 'Page 2 could not be text-scanned; image-only content was not scanned.',
+    })
     expect(result.current.detections).toHaveLength(1)
 
     detectMock.mockRejectedValueOnce(new Error('backend unavailable'))

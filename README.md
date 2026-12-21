@@ -119,11 +119,13 @@ that configured service. This application does not persist uploaded PDFs,
 detection results, or redacted files to a database or browser storage.
 
 Detection and redaction operate on extractable PDF text, not OCR. Image-only
-or scanned pages may return `no_text`; OCR, image redaction, and metadata,
-attachment, or other non-text sanitization are not provided. A successful
-text redaction is not a guarantee that every sensitive item in a PDF has been
-removed. Review the output and use appropriate independent sanitization for
-documents requiring broader removal.
+or scanned pages are not text-scanned: if all pages lack extractable text the
+scan returns `no_text`, and if only some pages lack text it returns `partial`
+with the page numbers that were not scanned. OCR, image redaction, and
+metadata, attachment, or other non-text sanitization are not provided. A
+successful text redaction is not a guarantee that every sensitive item in a
+PDF has been removed. Review the output and use appropriate independent
+sanitization for documents requiring broader removal.
 
 ## Tests and build
 
